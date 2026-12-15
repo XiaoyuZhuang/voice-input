@@ -2,7 +2,7 @@ name: Portable apps
 on:
   push:
     branches: [portable-apps]
-    paths: ['mobile/**', 'desktop.py', 'desktop_ui.py', 'check_windows.py', 'voice_input/**', 'test_desktop.py', '.github/workflows/portable.yml']
+    paths: ['mobile/**', 'desktop.py', 'desktop_ui.py', 'check_windows.py', 'check_icon.py', 'voice_input/**', 'test_desktop.py', '.github/workflows/portable.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,6 +18,11 @@ jobs:
       - run: python -m unittest test_desktop
       - run: python desktop_ui.py
       - run: pyinstaller --icon voice.ico --onefile --windowed --name VoiceInput desktop.py
+      - run: gh release download portable-5 --pattern VoiceInput.exe --dir previous --repo "$env:GITHUB_REPOSITORY"
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: python check_icon.py dist/VoiceInput.exe
       - run: python check_windows.py
       - uses: actions/upload-artifact@v4
         with:
@@ -73,7 +78,8 @@ jobs:
         with:
           merge-multiple: true
       - run: |
-          sha256sum VoiceInput.exe VoiceInput.apk > SHA256SUMS.txt
-          gh release create "portable-${GITHUB_RUN_NUMBER}" VoiceInput.exe VoiceInput.apk SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "语音输入 · 便携版 #${GITHUB_RUN_NUMBER}" --notes "Windows 界面更新。白色双栏布局、配对状态插图、自动粘贴开关和新版图标。已使用安卓 1.2 的用户只需替换 EXE，无需重装手机端。Windows 未签名，APK 使用固定公开测试签名，请仅从本仓库下载。"
+          mv VoiceInput.exe VoiceInput-1.3.exe
+          sha256sum VoiceInput-1.3.exe VoiceInput.apk > SHA256SUMS.txt
+          gh release create "portable-${GITHUB_RUN_NUMBER}" VoiceInput-1.3.exe VoiceInput.apk SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "语音输入 · 便携版 #${GITHUB_RUN_NUMBER}" --notes "Windows 文件图标更新，使用新文件名避免旧图标缓存。安卓 1.3 可选停止输入 1 秒后自动发送，默认手动，保留手动按钮。安卓 1.2 可直接覆盖安装。Windows 未签名，APK 使用固定公开测试签名，请仅从本仓库下载。"
         env:
           GH_TOKEN: ${{ github.token }}

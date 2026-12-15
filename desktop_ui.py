@@ -268,5 +268,37 @@ class Window:
         return "break"
 
 
+def write_icon(path):
+    """Windows DIBs at small sizes, lossless PNG at 256 pixels."""
+    import io
+    import struct
+    sizes = (16,20,24,32,40,48,64,96,128,256)
+    directory = bytearray(struct.pack("<HHH",0,1,len(sizes)))
+    offset = len(directory) + 16*len(sizes)
+    frames = bytearray()
+    for n in sizes:
+        image = logo(n)
+        if n == 256:
+            stream = io.BytesIO()
+            image.save(stream, "PNG")
+            frame = stream.getvalue()
+        else:
+            # DIB icons store the bottom-up color plane followed by a 1-bit AND mask.
+            pixels = image.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+            color = pixels.tobytes("raw","BGRA")
+            stride = ((n+31)//32)*4
+            mask = bytearray(n*stride)
+            for i, alpha in enumerate(color[3::4]):
+                if not alpha:
+                    y,x = divmod(i,n)
+                    mask[y*stride+x//8] |= 128 >> (x%8)
+            frame = struct.pack("<IiiHHIIiiII",40,n,n*2,1,32,0,len(color),0,0,0,0) + color + mask
+        directory.extend(struct.pack("<BBBBHHII",n%256,n%256,0,0,1,32,len(frame),offset))
+        frames.extend(frame)
+        offset += len(frame)
+    with open(path,"wb") as output:
+        output.write(directory+frames)
+
+
 if __name__ == "__main__":
-    logo(256).save("voice.ico",sizes=[(n,n) for n in (16,24,32,48,64,128,256)])
+    write_icon("voice.ico")

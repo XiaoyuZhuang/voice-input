@@ -81,4 +81,37 @@ with tempfile.TemporaryDirectory() as folder:
     wait_for('已复制到电脑  ·  10.0.2.2')
     assert seen == ['VoiceInputTest'], seen
     print('TLS pairing and text transfer passed')
+    switch = wait_for('android.widget.Switch')
+    assert switch.get('checked') == 'false'
+    tap(switch)
+    assert wait_for('android.widget.Switch').get('checked') == 'true'
+    tap(wait_for('android.widget.EditText'))
+    adb('shell', 'input', 'text', 'First')
+    time.sleep(0.25)
+    adb('shell', 'input', 'text', 'Second')
+    time.sleep(0.45)
+    assert seen == ['VoiceInputTest'], seen
+    for _ in range(40):
+        if len(seen) > 1: break
+        time.sleep(0.1)
+    assert seen == ['VoiceInputTest', 'FirstSecond'], seen
+    print('Debounced automatic send passed')
+    send_node = wait_for('发送到电脑')
+    adb('shell', 'input', 'text', 'Manual')
+    tap(send_node)
+    time.sleep(1.6)
+    assert seen == ['VoiceInputTest', 'FirstSecond', 'Manual'], seen
+    print('Manual send cancelled the automatic send')
+    adb('shell', 'am', 'force-stop', 'io.xz.voice')
+    adb('shell', 'am', 'start', '-W', '-n', 'io.xz.voice/.MainActivity')
+    wait_for('已配对成功  ·  10.0.2.2')
+    assert wait_for('android.widget.Switch').get('checked') == 'true'
+    tap(wait_for('android.widget.EditText'))
+    switch = wait_for('android.widget.Switch')
+    adb('shell', 'input', 'text', 'Draft')
+    tap(switch)
+    time.sleep(1.5)
+    assert len(seen) == 3, seen
+    assert wait_for('android.widget.EditText').get('text') == 'Draft'
+    print('Preference persisted and switching off cancelled pending send')
     server.shutdown()

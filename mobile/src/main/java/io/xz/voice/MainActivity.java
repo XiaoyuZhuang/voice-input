@@ -65,6 +65,21 @@ public class MainActivity extends Activity {
         title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         title.setTextColor(Color.WHITE);
         header.addView(title);
+        header.addView(new Space(this), new LinearLayout.LayoutParams(0, 1, 1));
+        autoSend = new Switch(this);
+        autoSend.setText("自动发送 · 1 秒");
+        autoSend.setTextSize(13);
+        autoSend.setTextColor(0xffcfddd9);
+        autoSend.setSwitchPadding(dp(6));
+        autoSend.setMinHeight(dp(48));
+        autoSend.setChecked(prefs.getBoolean("autoSend", false));
+        autoSend.setOnCheckedChangeListener((v, checked) -> {
+            cancelSend();
+            prefs.edit().putBoolean("autoSend", checked).apply();
+            Toast.makeText(this, checked ? "停止输入 1 秒后自动发送" : "已切换为手动发送",
+                    Toast.LENGTH_SHORT).show();
+        });
+        header.addView(autoSend);
         panel.addView(header);
         status = new TextView(this);
         status.setPadding(dp(4), dp(4), 0, dp(14));
@@ -88,6 +103,13 @@ public class MainActivity extends Activity {
         panel.addView(row);
         input = new EditText(this);
         input.setId(100);
+        input.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            public void afterTextChanged(android.text.Editable s) {
+                if (!internalEdit) changed();
+            }
+        });
         input.setGravity(Gravity.TOP | Gravity.START);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         input.setHint("点击这里，用输入法的麦克风说话");
@@ -106,6 +128,57 @@ public class MainActivity extends Activity {
         panel.addView(send, -1, dp(54));
         setContentView(panel);
         showPair(prefs.getString("qr", ""));
+    }
+
+    private Switch autoSend;
+    private boolean foreground, internalEdit;
+    private final android.os.Handler timer = new android.os.Handler(android.os.Looper.getMainLooper());
+    private long lastChange;
+
+    private boolean composing() {
+        return android.view.inputmethod.BaseInputConnection.getComposingSpanStart(input.getText()) >= 0;
+    }
+
+    private final Runnable delayedSend = new Runnable() {
+        @Override public void run() {
+            if (!foreground || !autoSend.isChecked() || pair == null ||
+                    input.getText().toString().trim().isEmpty()) return;
+            // Some keyboards finish composition by removing a span without editing text.
+            long now = android.os.SystemClock.uptimeMillis();
+            if (composing()) {
+                lastChange = now;
+                timer.postDelayed(this, 100);
+            } else if (now - lastChange < 1000) {
+                timer.postDelayed(this, 1000 - (now - lastChange));
+            } else if (busy) {
+                timer.postDelayed(this, 100);
+            } else {
+                submit();
+            }
+        }
+    };
+
+    private void cancelSend() {
+        timer.removeCallbacks(delayedSend);
+    }
+
+    private void changed() {
+        cancelSend();
+        if (!foreground || !autoSend.isChecked() || pair == null ||
+                input.getText().toString().trim().isEmpty()) return;
+        lastChange = android.os.SystemClock.uptimeMillis();
+        timer.postDelayed(delayedSend, composing() ? 100 : 1000);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        foreground = true;
+    }
+
+    @Override protected void onPause() {
+        foreground = false;
+        cancelSend();
+        super.onPause();
     }
 
     private String[] pending;
@@ -241,6 +314,7 @@ public class MainActivity extends Activity {
     }
 
     private void submit() {
+        cancelSend();
         if (busy) return;
         if (pair == null) { connect(); return; }
         String text = input.getText().toString();
@@ -254,14 +328,23 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (code == 204) {
                         status.setText("已复制到电脑  ·  " + target[1]);
-                        if (input.getText().toString().equals(text)) input.setText("");
+                        // Keep any new suffix typed while the previous request was in flight.
+                        if (input.getText().toString().startsWith(text)) {
+                            internalEdit = true;
+                            try { input.getText().delete(0, text.length()); }
+                            finally { internalEdit = false; }
+                        } else {
+                            // An older part of the draft changed; do not resend it automatically.
+                            cancelSend();
+                        }
                     } else {
+                        cancelSend();
                         if (code == 403 || code == 404) pair = null;
                         status.setText(describe(code));
                     }
                 });
             } catch (Exception ex) {
-                runOnUiThread(() -> { pair = null; status.setText(failure(ex, true)); });
+                runOnUiThread(() -> { cancelSend(); pair = null; status.setText(failure(ex, true)); });
             } finally {
                 runOnUiThread(() -> controls(false));
             }
