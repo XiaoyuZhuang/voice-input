@@ -7,11 +7,23 @@ android {
         applicationId 'io.xz.voice'
         minSdk 24
         targetSdk 34
-        versionCode 2
-        versionName '1.1'
+        versionCode 3
+        versionName '1.2'
+    }
+    signingConfigs {
+        publicTest {
+            def keystore = file("build/public-test.p12")
+            keystore.parentFile.mkdirs()
+            keystore.bytes = file("public-test.p12.b64").text.decodeBase64()
+            storeFile keystore
+            storeType "PKCS12"
+            storePassword "public-test"
+            keyAlias "voiceinput"
+            keyPassword "public-test"
+        }
     }
     buildTypes {
-        release { signingConfig signingConfigs.debug }
+        release { signingConfig signingConfigs.publicTest }
     }
 }
 

@@ -14,9 +14,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install flask keyboard pyperclip qrcode pillow cryptography pyinstaller
+      - run: pip install psutil flask keyboard pyperclip qrcode pillow cryptography pyinstaller
       - run: python -m unittest test_desktop
       - run: pyinstaller --onefile --windowed --name VoiceInput desktop.py
+      - run: python check_windows.py
       - uses: actions/upload-artifact@v4
         with:
           name: windows
@@ -49,6 +50,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: android
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install psutil flask keyboard pyperclip qrcode pillow cryptography
       - run: sudo chmod 666 /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -68,6 +73,6 @@ jobs:
           merge-multiple: true
       - run: |
           sha256sum VoiceInput.exe VoiceInput.apk > SHA256SUMS.txt
-          gh release create "portable-${GITHUB_RUN_NUMBER}" VoiceInput.exe VoiceInput.apk SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "语音输入 · 便携版 #${GITHUB_RUN_NUMBER}" --notes "安卓 1.1 改用 CameraX，新增图片识别、纯黑界面与声波图标。可继续使用首版电脑端。请先卸载旧 APK，再安装新版并重新配对。请保密配对码。Windows 未做代码签名，Android 为测试签名，更新时可能需要先卸载旧版。"
+          gh release create "portable-${GITHUB_RUN_NUMBER}" VoiceInput.exe VoiceInput.apk SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "语音输入 · 便携版 #${GITHUB_RUN_NUMBER}" --notes "安卓 1.2 和 Windows 端请一起更新。首次迁移请先卸载旧 APK，之后使用固定公开测试签名，请只安装本仓库发布的版本。新增配对确认、多地址连接、热点连接助手和黑色电脑界面。Windows 未签名。请保密二维码。"
         env:
           GH_TOKEN: ${{ github.token }}

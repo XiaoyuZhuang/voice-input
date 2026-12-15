@@ -108,21 +108,96 @@ public class MainActivity extends Activity {
         showPair(prefs.getString("qr", ""));
     }
 
+    private String[] pending;
+    private boolean busy;
+
+    private void controls(boolean working) {
+        busy = working;
+        scan.setEnabled(!working);
+        gallery.setEnabled(!working);
+        send.setEnabled(!working && pending != null);
+        send.setAlpha(send.isEnabled() ? 1f : 0.45f);
+        send.setText(pair == null && pending != null ? "重试连接" : "发送到电脑");
+        scan.setText(pending == null ? "扫码配对" : "重新扫码");
+    }
+
+    private boolean local(String ip) {
+        return android.util.Patterns.IP_ADDRESS.matcher(ip).matches() &&
+                ip.matches("(192[.]168|10|172[.](1[6-9]|2[0-9]|3[01]))[.][0-9.]+");
+    }
+
     private void showPair(String qr) {
         String[] p = qr.split("[|]", -1);
-        if (p.length == 4 && p[0].equals("VI1") &&
-            android.util.Patterns.IP_ADDRESS.matcher(p[1]).matches() &&
-            p[1].matches("(192[.]168|10|172[.](1[6-9]|2[0-9]|3[01]))[.][0-9.]+") &&
-            p[2].matches("[0-9a-f]{64}") && p[3].matches("[0-9a-f]{48}")) {
-            pair = p;
-            prefs.edit().putString("qr", qr).apply();
-            status.setText("电脑  " + p[1]);
-        } else {
-            status.setText(qr.isEmpty() ? "连接同一局域网后，扫描电脑端二维码" : "二维码无效，请重新扫描");
+        if (p.length == 4 && (p[0].equals("VI1") || p[0].equals("VI2")) &&
+                p[2].matches("[0-9a-f]{64}") && p[3].matches("[0-9a-f]{48}")) {
+            String[] addresses = p[1].split(",", -1);
+            boolean valid = addresses.length <= 6;
+            for (String ip : addresses) valid &= local(ip);
+            if (valid) {
+                pending = p;
+                pair = null;
+                connect();
+                return;
+            }
         }
-        send.setAlpha(pair == null ? 0.45f : 1f);
-        scan.setText(pair == null ? "扫码配对" : "重新扫码");
-        send.setEnabled(pair != null);
+        status.setText(qr.isEmpty() ? "支持手机热点，扫码连接电脑" : "二维码无效，请扫描新版电脑端");
+        controls(false);
+    }
+
+    private void connect() {
+        controls(true);
+        String[] candidates = pending.clone();
+        status.setText("正在验证电脑…");
+        new Thread(() -> {
+            String error = "无法连接电脑";
+            for (String ip : candidates[1].split(",")) {
+                String[] target = candidates.clone();
+                target[1] = ip;
+                runOnUiThread(() -> status.setText("正在验证  " + ip));
+                try {
+                    int code = transmit(target, null);
+                    if (code == 204) {
+                        runOnUiThread(() -> {
+                            if (isDestroyed() || isFinishing()) return;
+                            pair = target;
+                            java.util.LinkedHashSet<String> order = new java.util.LinkedHashSet<>();
+                            order.add(ip);
+                            java.util.Collections.addAll(order, candidates[1].split(","));
+                            pending[1] = android.text.TextUtils.join(",", order);
+                            prefs.edit().putString("qr", android.text.TextUtils.join("|", pending)).apply();
+                            status.setText("已配对成功  ·  " + ip);
+                            controls(false);
+                        });
+                        return;
+                    }
+                    error = describe(code);
+                    break;
+                } catch (Exception ex) {
+                    error = failure(ex, false);
+                }
+            }
+            final String message = error;
+            runOnUiThread(() -> { status.setText(message); controls(false); });
+        }).start();
+    }
+
+    private String describe(int code) {
+        switch (code) {
+            case 404: return "请更新电脑端 EXE 后重新扫码";
+            case 403: return "配对已失效，请重新扫码";
+            case 413: return "文字过长，请分段发送";
+            case 503: return "电脑剪贴板被占用，请稍后重试";
+            default: return "电脑返回错误 " + code + "，请查看电脑端";
+        }
+    }
+
+    private String failure(Exception e, boolean sending) {
+        if (e instanceof SSLException) return "证书验证或加密连接失败，请检查两端时间并重新扫码";
+        if (e instanceof java.net.ConnectException) return "无法连接电脑，请检查 EXE 和「热点连接助手」";
+        if (e instanceof SecurityException) return "请在系统设置中允许本应用访问局域网";
+        if (sending) return "未收到确认，请先检查电脑剪贴板，避免重复发送";
+        if (e instanceof java.net.SocketTimeoutException) return "连接超时，请在电脑上打开「热点连接助手」";
+        return "网络不可达，请确认电脑已连热点并刷新二维码 · " + e.getClass().getSimpleName();
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
@@ -159,34 +234,36 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> status.setText("未识别到二维码，请裁剪后重试"));
             } finally {
                 runOnUiThread(() -> {
-                    gallery.setEnabled(true);
-                    scan.setEnabled(true);
-                    send.setEnabled(pair != null);
+                    if (!busy) controls(false);
                 });
             }
         }).start();
     }
 
     private void submit() {
+        if (busy) return;
+        if (pair == null) { connect(); return; }
         String text = input.getText().toString();
         if (text.trim().isEmpty()) { input.setError("请先输入文字"); return; }
-        send.setEnabled(false);
-        scan.setEnabled(false);
-        gallery.setEnabled(false);
+        final String[] target = pair;
+        controls(true);
         status.setText("正在发送…");
         new Thread(() -> {
             try {
-                int code = transmit(pair, text);
+                int code = transmit(target, text);
                 runOnUiThread(() -> {
                     if (code == 204) {
-                        status.setText("已发送到 " + pair[1]);
+                        status.setText("已复制到电脑  ·  " + target[1]);
                         if (input.getText().toString().equals(text)) input.setText("");
-                    } else status.setText(code == 413 ? "文字太长，请分段发送" : "发送失败，请重新扫码");
+                    } else {
+                        if (code == 403 || code == 404) pair = null;
+                        status.setText(describe(code));
+                    }
                 });
             } catch (Exception ex) {
-                runOnUiThread(() -> status.setText("连接失败，请检查电脑端和网络，或重新扫码"));
+                runOnUiThread(() -> { pair = null; status.setText(failure(ex, true)); });
             } finally {
-                runOnUiThread(() -> { send.setEnabled(true); scan.setEnabled(true); gallery.setEnabled(true); });
+                runOnUiThread(() -> controls(false));
             }
         }).start();
     }
@@ -210,19 +287,19 @@ public class MainActivity extends Activity {
         };
         SSLContext tls = SSLContext.getInstance("TLS");
         tls.init(null, new TrustManager[]{pin}, null);
-        URL url = new URL("https://" + p[1] + ":18763/input");
+        URL url = new URL("https://" + p[1] + ":18763" + (text == null ? "/pair" : "/input"));
         HttpsURLConnection conn = (HttpsURLConnection)url.openConnection(Proxy.NO_PROXY);
         try {
             conn.setSSLSocketFactory(tls.getSocketFactory());
             conn.setHostnameVerifier((host, session) -> host.equals(p[1]));
             conn.setInstanceFollowRedirects(false);
-            conn.setConnectTimeout(5000);
+            conn.setConnectTimeout(text == null ? 2500 : 5000);
             conn.setReadTimeout(5000);
             conn.setRequestMethod("POST");
             conn.setRequestProperty("Authorization", "Bearer " + p[3]);
             conn.setRequestProperty("Content-Type", "application/json");
             conn.setDoOutput(true);
-            byte[] body = new JSONObject().put("text", text).toString().getBytes(StandardCharsets.UTF_8);
+            byte[] body = text == null ? "{}".getBytes(StandardCharsets.UTF_8) : new JSONObject().put("text", text).toString().getBytes(StandardCharsets.UTF_8);
             conn.setFixedLengthStreamingMode(body.length);
             try (OutputStream out = conn.getOutputStream()) { out.write(body); }
             return conn.getResponseCode();

@@ -26,21 +26,30 @@ from voice_input.utils import get_local_ip, is_ip_allowed
 NETWORKS = ["192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12"]
 
 
-def receiver(token, deliver):
+def receiver(token, deliver, report=lambda *args: None):
     app = Flask(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = 65536
 
+    @app.post("/pair")
     @app.post("/input")
     def receive():
         if not is_ip_allowed(request.remote_addr, NETWORKS) or not hmac.compare_digest(
             request.headers.get("Authorization", "").encode(), ("Bearer " + token).encode()
         ):
             return "", 403
+        if request.path == "/pair":
+            report("pair", request.remote_addr, "配对已确认，等待手机发送文字")
+            return "", 204
         body = request.get_json()
         text = body.get("text") if isinstance(body, dict) else None
         if not isinstance(text, str) or not text.strip() or "\x00" in text:
             return "", 400
-        deliver(text)
+        try:
+            deliver(text)
+        except Exception:
+            report("error", request.remote_addr, "剪贴板写入失败，请关闭占用程序后重试")
+            return "", 503
+        report("text", request.remote_addr, f"已复制 {len(text)} 个字符")
         return "", 204
 
     return app
@@ -77,61 +86,168 @@ def main(root):
     token = secret.read_text().strip()
     if len(token) != 48:
         raise ValueError("配对信息损坏，请删除 %LOCALAPPDATA%\\VoiceInput\\pairing.txt 后重试")
-    ips = list(dict.fromkeys(ip for ip in [get_local_ip(), *socket.gethostbyname_ex(socket.gethostname())[2]]
-                             if is_ip_allowed(ip, NETWORKS)))
+    import psutil
+    import sys
+    import subprocess
+    import ctypes
+
+    def addresses():
+        active = psutil.net_if_stats()
+        found = [get_local_ip()]
+        for name, records in psutil.net_if_addrs().items():
+            if name in active and active[name].isup:
+                found.extend(a.address for a in records if a.family == socket.AF_INET)
+        return list(dict.fromkeys(ip for ip in found if is_ip_allowed(ip, NETWORKS)))[:6]
+
+    ips = addresses()
     if not ips:
-        raise RuntimeError("未找到局域网地址，请连接家庭或办公网络后重新打开。")
-    address = tk.StringVar(value=ips[0])
+        raise RuntimeError("请先连接手机热点或局域网，再打开程序。")
     paste = threading.Event()
-    status = queue.SimpleQueue()
+    events = queue.SimpleQueue()
+    lock = threading.Lock()
+
+    def report(event, addr, note):
+        events.put((event, addr, note))
 
     def deliver(text):
-        pyperclip.copy(text)
-        if paste.is_set():
-            _do_keyboard_action("paste", text)
-        status.put(f"已接收 {len(text)} 个字符  ·  {dt.datetime.now():%H:%M:%S}")
+        with lock:
+            pyperclip.copy(text)
+            if paste.is_set():
+                _do_keyboard_action("paste", text)
 
-    server = make_server("0.0.0.0", 18763, receiver(token, deliver), ssl_context=ctx)
-    server.timeout = 1
+    server = make_server("0.0.0.0", 18763, receiver(token, deliver, report),
+                         ssl_context=ctx, threaded=True)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    frame = ttk.Frame(root, padding=20)
+    black, mint, gray = "#000000", "#65f2c4", "#abb7b5"
+    root.configure(bg=black)
+    root.resizable(False, False)
+    root.option_add("*Font", "{Microsoft YaHei UI} 10")
+    frame = tk.Frame(root, bg=black, padx=24, pady=18)
     frame.pack()
-    ttk.Label(frame, text="手机扫码连接", font=("Microsoft YaHei UI", 16, "bold")).pack()
-    ttk.Label(frame, text="连接同一局域网，打开语音输入 App 扫码").pack(pady=6)
-    picture = ttk.Label(frame)
-    picture.pack()
+
+    def label(text, color="white", size=10, weight="normal"):
+        item = tk.Label(frame, text=text, bg=black, fg=color,
+                        font=("Microsoft YaHei UI", size, weight))
+        item.pack(pady=3)
+        return item
+
+    def button(parent, text, callback):
+        return tk.Button(parent, text=text, command=callback, bg="#142923", fg=mint,
+                         relief="flat", activebackground="#245444", activeforeground="white",
+                         cursor="hand2", padx=12, pady=5, bd=0)
+
+    label("语音输入   /   WINDOWS", mint, 10, "bold")
+    title = label("扫码连接电脑", "white", 18, "bold")
+    hint = label("支持手机热点和同一路由器下的设备", gray)
+    view = tk.Canvas(frame, width=320, height=320, bg=black, highlightthickness=0)
+    view.pack(pady=3)
+    address = tk.StringVar(value=ips[0])
+    picker = ttk.Combobox(frame, textvariable=address, values=ips, state="readonly",
+                          width=20, justify="center")
+    picker.pack(pady=4)
+    detail = label("请用手机端扫描上方二维码", gray)
+    auto = tk.BooleanVar()
+    tk.Checkbutton(frame, text="自动粘贴到当前光标位置", variable=auto, bg=black,
+                   selectcolor="#133a31", fg="white", activeforeground=mint,
+                   activebackground=black, command=lambda: paste.set() if auto.get()
+                   else paste.clear()).pack(pady=8)
+    actions = tk.Frame(frame, bg=black)
+    actions.pack(pady=6)
+    paired = False
 
     def redraw(*args):
-        qr = qrcode.QRCode(box_size=5)
-        qr.add_data(f"VI1|{address.get()}|{fingerprint}|{token}")
-        picture.image = ImageTk.PhotoImage(qr.make_image().convert("RGB"))
-        picture.configure(image=picture.image)
+        nonlocal paired
+        paired = False
+        title.config(text="扫码连接电脑")
+        hint.config(text="支持手机热点和同一路由器下的设备")
+        detail.config(text="请用手机端扫描上方二维码", fg=gray)
+        order = [address.get(), *(a for a in ips if a != address.get())]
+        qr = qrcode.QRCode(box_size=1)
+        qr.add_data(f"VI2|{','.join(order)}|{fingerprint}|{token}")
+        qr.make(fit=True)
+        qr.box_size = 316 // (qr.modules_count + 2 * qr.border)
+        view.image = ImageTk.PhotoImage(qr.make_image().convert("RGB"))
+        view.delete("all")
+        view.create_image(160, 160, image=view.image)
 
+    def reload_qr():
+        new = addresses()
+        if not new:
+            messagebox.showinfo("网络未连接", "请先连接手机热点或 Wi-Fi。")
+            return
+        ips[:] = new
+        picker.config(values=ips)
+        address.set(ips[0])
+        redraw()
+
+    picker.bind("<<ComboboxSelected>>", redraw)
     redraw()
-    if len(ips) > 1:
-        ttk.Combobox(frame, values=ips, textvariable=address, state="readonly").pack()
-        address.trace_add("write", redraw)
-    else:
-        ttk.Label(frame, text=ips[0]).pack()
-    auto = tk.BooleanVar()
-    ttk.Checkbutton(frame, text="自动粘贴到当前光标位置", variable=auto,
-                    command=lambda: paste.set() if auto.get() else paste.clear()).pack(pady=10)
-    label = ttk.Label(frame, text="等待文字  ·  可最小化窗口")
-    label.pack()
+
+    def success(addr):
+        nonlocal paired
+        if not paired:
+            view.delete("all")
+            view.create_oval(66, 66, 254, 254, fill="#0b241d", outline=mint, width=2)
+            view.create_line(116, 159, 147, 190, 207, 129, fill=mint, width=10,
+                             capstyle="round", joinstyle="round")
+            title.config(text="已配对成功")
+            root.bell()
+            paired = True
+        hint.config(text="手机  " + addr + "    ·    可最小化接收文字")
 
     def refresh():
-        while not status.empty():
-            label.configure(text=status.get())
-        root.after(300, refresh)
+        while not events.empty():
+            event, addr, note = events.get()
+            if event in ("pair", "text"):
+                success(addr)
+            when = dt.datetime.now().strftime("%H:%M:%S")
+            detail.config(text=f"{when}   {note}", fg="#ffaa85" if event == "error" else mint)
+        root.after(150, refresh)
 
     refresh()
+
+    def hotspot():
+        ip = address.get()
+        if not getattr(sys, "frozen", False):
+            return
+        # Only allow this executable from the selected Wi-Fi gateway on one port.
+        ps = os.path.join(os.environ["SystemRoot"], "System32", "WindowsPowerShell",
+                          "v1.0", "powershell.exe")
+        try:
+            command = ("Get-NetIPConfiguration | Where-Object { $_.IPv4Address.IPAddress "
+                       "-contains '" + ip + "' } | ForEach-Object { $_.IPv4DefaultGateway.NextHop }")
+            gw = subprocess.check_output([ps, "-NoProfile", "-NonInteractive", "-Command", command],
+                    creationflags=subprocess.CREATE_NO_WINDOW, timeout=12).decode("ascii").strip()
+            if not is_ip_allowed(gw, NETWORKS):
+                raise ValueError()
+        except Exception:
+            messagebox.showinfo("热点连接", "没有找到该网卡的热点网关。请检查 Wi-Fi，并选择电脑的无线网卡地址。")
+            return
+        if not messagebox.askyesno("仅允许热点手机访问",
+                f"请确认电脑已连接你自己的手机热点。\n\n手机网关   {gw}\n电脑地址   {ip}\n\n"
+                "是否为本程序添加 Windows 防火墙入站规则？仅限上述无线连接地址及 TCP 18763。"
+                "规则会保留，可在高级防火墙中删除 VoiceInput Hotspot。"):
+            return
+        netsh = os.path.join(os.environ["SystemRoot"], "System32", "netsh.exe")
+        args = subprocess.list2cmdline(["advfirewall", "firewall", "add", "rule",
+                "name=VoiceInput Hotspot", "dir=in", "action=allow", "protocol=TCP",
+                "localport=18763", "interfacetype=wireless", "remoteip="+gw, "localip="+ip,
+                "program="+sys.executable])
+        result = ctypes.windll.shell32.ShellExecuteW(None, "runas", netsh, args, None, 1)
+        if result > 32:
+            detail.config(text="授权完成后，请在手机上点「重试连接」", fg=mint)
+        else:
+            detail.config(text="未能启动授权，请检查防火墙设置", fg="#ffaa85")
 
     def revoke():
         if messagebox.askyesno("取消配对", "断开所有手机并退出？重新打开后需再次扫码。"):
             secret.unlink()
             root.destroy()
 
-    ttk.Button(frame, text="取消所有配对并退出", command=revoke).pack(pady=(12, 0))
+    button(actions, "刷新二维码", reload_qr).pack(side="left", padx=4)
+    button(actions, "热点连接助手", hotspot).pack(side="left", padx=4)
+    tk.Button(frame, text="取消所有配对并退出", command=revoke, bg=black, fg=gray,
+              activebackground=black, activeforeground="white", relief="flat", bd=0).pack(pady=4)
     root.mainloop()
 
 
