@@ -2,14 +2,16 @@
 
 **对着手机说话，把文字输入电脑。** 写微信、改文档，或者给 ChatGPT 发一段长问题，都可以用你习惯的手机输入法。
 
-手机和电脑连上同一个 Wi-Fi 就能用。手边没有 Wi-Fi？用手机开热点，让电脑连上也可以。
+手机和电脑通常连上同一个 Wi-Fi 就能用。
+
+> **校园网下连不上，或配对后发不出文字？** 有些网络会限制设备之间的通信，换用热点通常更方便。可以让**电脑开热点，手机连接**，也可以让**手机开热点，电脑连接**。连好后，在电脑端刷新二维码，用手机重新扫码即可。
 
 ## 下载便携版
 
 | 设备 | 下载 | 怎么打开 |
 | --- | --- | --- |
-| Windows 电脑 | [下载 VoiceInput-1.3.exe](https://github.com/XiaoyuZhuang/voice-input/releases/download/portable-7/VoiceInput-1.3.exe) | 双击运行，无需安装 Python |
-| 安卓手机 · Android 7.0 及以上 | [下载 VoiceInput.apk](https://github.com/XiaoyuZhuang/voice-input/releases/download/portable-7/VoiceInput.apk) | 安装后打开「语音输入」，已有 1.2 版可直接覆盖安装 |
+| Windows 电脑 | [下载 VoiceInput-1.4.1.exe](https://github.com/XiaoyuZhuang/voice-input/releases/download/portable-1.4.1/VoiceInput-1.4.1.exe) | 双击运行，无需安装 Python |
+| 安卓手机 · Android 7.0 及以上 | [下载 VoiceInput.apk](https://github.com/XiaoyuZhuang/voice-input/releases/download/portable-1.4.1/VoiceInput.apk) | 安装后打开「语音输入」，已有 1.2 版可直接覆盖安装 |
 
 [查看所有版本和校验文件](https://github.com/XiaoyuZhuang/voice-input/releases) · [查看网页版、macOS 和 Linux 使用说明](WEB.md)
 
@@ -30,9 +32,9 @@
 
 *图中是演示用的二维码，配对时请扫描自己电脑上的二维码。*
 
-## 想少点几下？试试这两个开关
+## 想少点几下？试试自动粘贴和自动发送
 
-**手机决定什么时候发，电脑决定文字放在哪里。** 两个开关可以单独用。
+手机端的「自动发送」控制何时把文字传到电脑。电脑端新增的「自动发送」默认关闭，以下几种用法都可以先关着它。
 
 | 你想怎么用 | 手机「自动发送 · 1 秒」 | 电脑「自动粘贴」 |
 | --- | :---: | :---: |
@@ -42,6 +44,8 @@
 | 说完就输入电脑，尽量少动手 | 开 | 开 |
 
 手机会在输入框里的文字停止变化 **1 秒** 后发送，每次改字都会重新计时。你也可以提前点「发送到电脑」，同一条内容只会发一次。切到后台或关闭开关，会取消倒计时。
+
+**想直接向 AI 提问？** 把光标放在按 Enter 发送的聊天框里，打开电脑端的「自动发送」。它会同时开启「自动粘贴」，每次收到文字后先粘贴，再模拟一次回车。关闭「自动粘贴」也会关闭「自动发送」。
 
 写长段落时，输入法可能把一句话分几次转成文字。想通读一遍再发，建议只开电脑端的自动粘贴。记得先把光标放到目标输入框，收到新文字也会覆盖原来的剪贴板内容。
 

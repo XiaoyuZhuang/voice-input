@@ -70,7 +70,7 @@ def devices(a):
     a.line([(239,168),(246,175),(260,160)],PAPER,4)
 
 
-def compose(scale, paired, auto, hover, focus):
+def compose(scale, paired, auto, hover, focus, send=False):
     a = Art(W,H)
     a.logo(28,18)
     a.line([(28,74),(676,74)],EDGE,1)
@@ -95,9 +95,10 @@ def compose(scale, paired, auto, hover, focus):
     a.line([(388,229),(388,233)],MUTED,1.5)
     a.line([(383,233),(393,233)],MUTED,1.5)
     a.line([(647,224),(652,229),(657,224)],MUTED,1.6)
-    a.box((631,275,675,299),12,(DEEP if hover=="auto" else TEAL) if auto
-          else ("#91A7AF" if hover=="auto" else "#B4C4CA"))
-    a.dot(663 if auto else 643,287,9,PAPER)
+    for key, x, enabled in [("auto",471,auto), ("send",631,send)]:
+        a.box((x,263,x+44,287),12,(DEEP if hover==key else TEAL) if enabled
+              else ("#91A7AF" if hover==key else "#B4C4CA"))
+        a.dot(x+(32 if enabled else 12),275,9,PAPER)
     a.box((364,327,516,371),11,DEEP if hover=="refresh" else TEAL)
     a.box((528,327,676,371),11,"#EEF8F6" if hover=="help" else PAPER,"#C8DADB")
     a.d.arc((383*3,341*3,399*3,357*3),-45,263,fill=PAPER,width=5)
@@ -115,17 +116,18 @@ def compose(scale, paired, auto, hover, focus):
     return a.resize((round(W*scale),round(H*scale)))
 
 
-TARGETS = {"ip":(364,204,676,248), "auto":(364,264,676,310),
+TARGETS = {"ip":(364,204,676,248), "auto":(364,259,516,312), "send":(528,259,676,312),
            "refresh":(364,327,516,371), "help":(528,327,676,371),
            "more":(640,20,676,55)}
 
 
 class Window:
-    def __init__(self, root, ips, make_qr, reload_ips, paste, hotspot, revoke):
+    def __init__(self, root, ips, make_qr, reload_ips, paste, hotspot, revoke, send):
         self.root, self.ips, self.make_qr = root, ips, make_qr
         self.reload_ips, self.paste = reload_ips, paste
         self.address = tk.StringVar(value=ips[0])
-        self.actions = {"ip":self.pick, "auto":self.toggle, "refresh":self.refresh,
+        self.send = send
+        self.actions = {"ip":self.pick, "auto":self.toggle, "send":self.toggle_send, "refresh":self.refresh,
                         "help":hotspot, "more":self.more}
         self.revoke = revoke
         self.hover = self.focus = self.down = self.phone = None
@@ -160,7 +162,7 @@ class Window:
     def paint(self):
         self.canvas.delete("all")
         self.background = ImageTk.PhotoImage(compose(self.scale, self.phone,
-                    self.paste.is_set(), self.hover, self.focus))
+                    self.paste.is_set(), self.hover, self.focus, self.send.is_set()))
         self.canvas.create_image(0,0,image=self.background,anchor="nw")
         t = self.text
         t(78,36,"语音输入",19,INK,True)
@@ -178,7 +180,9 @@ class Window:
         t(409,226,"本机 IP",13,MUTED)
         t(474,226,self.address.get(),15,INK,True,face="Segoe UI")
         t(364,275,"自动粘贴",16,INK,True)
-        t(364,299,"直接粘贴到当前光标处" if self.paste.is_set() else "仅复制到剪贴板，按 Ctrl + V 粘贴",13,MUTED)
+        t(364,302,"粘贴到当前光标处" if self.paste.is_set() else "仅复制到剪贴板",13,MUTED)
+        t(528,275,"自动发送",16,INK,True)
+        t(528,302,"粘贴后按 Enter",13,DEEP if self.send.is_set() else MUTED)
         t(454,349,"显示二维码" if self.phone else "刷新二维码",14,PAPER,True,"center")
         t(615,349,"热点连接助手",14,BODY,False,"center")
         t(55,432,"加密传输",13,DEEP)
@@ -210,9 +214,18 @@ class Window:
 
     def toggle(self):
         if self.paste.is_set():
+            self.send.clear()
             self.paste.clear()
         else:
             self.paste.set()
+        self.paint()
+
+    def toggle_send(self):
+        if self.send.is_set():
+            self.send.clear()
+        else:
+            self.paste.set()
+            self.send.set()
         self.paint()
 
     def popup(self,menu,x,y):

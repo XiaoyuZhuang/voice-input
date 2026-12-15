@@ -1,10 +1,38 @@
 import unittest
 import tempfile
 from pathlib import Path
-from desktop import identity, receiver
+import threading
+from unittest.mock import patch, call
+from desktop import deliver_text, identity, receiver
 
 
 class ReceiverTests(unittest.TestCase):
+    @patch("desktop.time.sleep")
+    @patch("desktop.pyperclip.copy")
+    @patch("desktop.foreground", return_value=123)
+    @patch("keyboard.press_and_release")
+    def test_auto_send(self, key, foreground, copy, sleep):
+        paste, send = threading.Event(), threading.Event()
+        deliver_text("测试", paste, send)
+        copy.assert_called_once_with("测试")
+        key.assert_not_called()
+        paste.set()
+        deliver_text("测试", paste, send)
+        key.assert_called_once_with("ctrl+v")
+        send.set()
+        key.reset_mock()
+        deliver_text("测试", paste, send)
+        self.assertEqual(key.call_args_list, [call("ctrl+v"), call("enter")])
+        key.reset_mock()
+        foreground.side_effect = [123,123,456]
+        deliver_text("测试", paste, send)
+        key.assert_called_once_with("ctrl+v")
+        foreground.side_effect = None
+        key.reset_mock()
+        key.side_effect = OSError()
+        deliver_text("测试", paste, send)
+        key.assert_called_once_with("ctrl+v")
+
     def test_pair(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(identity(Path(tmp))[1], identity(Path(tmp))[1])
@@ -39,16 +67,23 @@ class ReceiverTests(unittest.TestCase):
     @unittest.skipUnless(__import__("os").name == "nt", "Windows UI")
     def test_window_states(self):
         import tkinter as tk
-        import threading
         from PIL import Image
         from desktop_ui import Window, compose
         root = tk.Tk()
         root.withdraw()
         try:
             paste = threading.Event()
+            send = threading.Event()
             ips = ['192.168.43.21']
             window = Window(root, ips, lambda order, size: Image.new("RGB",(size,size)),
-                            lambda: ips, paste, lambda: None, lambda: None)
+                            lambda: ips, paste, lambda: None, lambda: None, send)
+            window.actions["send"]()
+            self.assertTrue(send.is_set() and paste.is_set())
+            window.toggle_send()
+            self.assertTrue(paste.is_set() and not send.is_set())
+            window.toggle_send()
+            window.toggle()
+            self.assertFalse(send.is_set() or paste.is_set())
             window.notify("已复制 8 个字符", phone="192.168.43.1")
             self.assertEqual(window.phone,"192.168.43.1")
             window.toggle()

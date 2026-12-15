@@ -8,6 +8,7 @@ import secrets
 import socket
 import ssl
 import threading
+import time
 import tkinter as tk
 from tkinter import messagebox
 
@@ -20,10 +21,44 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from flask import Flask, request
 from werkzeug.serving import make_server
 
-from voice_input.server import _do_keyboard_action
 from voice_input.utils import get_local_ip, is_ip_allowed
 
 NETWORKS = ["192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12"]
+
+
+def foreground():
+    import ctypes
+    user = ctypes.windll.user32
+    user.GetForegroundWindow.restype = ctypes.c_void_p
+    hwnd = user.GetForegroundWindow()
+    pid = ctypes.c_ulong()
+    if hwnd and user.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(pid)):
+        if pid.value != os.getpid():
+            return hwnd
+    return None
+
+
+def deliver_text(text, paste, send):
+    pyperclip.copy(text)
+    if not paste.is_set():
+        return
+    # Only the local switches can arm Enter. Never retry after a partial delivery.
+    auto_send = send.is_set()
+    try:
+        target = foreground()
+        import keyboard
+        time.sleep(0.08)
+        if not target or not paste.is_set() or foreground() != target:
+            return "已复制，未自动粘贴"
+        keyboard.press_and_release("ctrl+v")
+        if auto_send:
+            time.sleep(0.25)
+            if not (paste.is_set() and send.is_set()) or foreground() != target:
+                return "已尝试粘贴，已取消回车"
+            keyboard.press_and_release("enter")
+            return "已模拟粘贴和回车"
+    except Exception:
+        return "已复制，请检查粘贴和发送结果"
 
 
 def receiver(token, deliver, report=lambda *args: None):
@@ -45,11 +80,11 @@ def receiver(token, deliver, report=lambda *args: None):
         if not isinstance(text, str) or not text.strip() or "\x00" in text:
             return "", 400
         try:
-            deliver(text)
+            note = deliver(text)
         except Exception:
             report("error", request.remote_addr, "剪贴板写入失败，请关闭占用程序后重试")
             return "", 503
-        report("text", request.remote_addr, f"已复制 {len(text)} 个字符")
+        report("text", request.remote_addr, note or f"已复制 {len(text)} 个字符")
         return "", 204
 
     return app
@@ -103,6 +138,7 @@ def main(root):
     if not ips:
         raise RuntimeError("请先连接手机热点或局域网，再打开程序。")
     paste = threading.Event()
+    send = threading.Event()
     events = queue.SimpleQueue()
     lock = threading.Lock()
 
@@ -111,9 +147,7 @@ def main(root):
 
     def deliver(text):
         with lock:
-            pyperclip.copy(text)
-            if paste.is_set():
-                _do_keyboard_action("paste", text)
+            return deliver_text(text, paste, send)
 
     server = make_server("0.0.0.0", 18763, receiver(token, deliver, report),
                          ssl_context=ctx, threaded=True)
@@ -171,17 +205,32 @@ def main(root):
             secret.unlink()
             root.destroy()
 
-    ui = Window(root, ips, make_qr, addresses, paste, hotspot, revoke)
+    ui = Window(root, ips, make_qr, addresses, paste, hotspot, revoke, send)
     refresh()
     root.mainloop()
 
 
 if __name__ == "__main__":
+    import sys
+    import traceback
+    check = "--check-startup" in sys.argv
     if os.name == "nt":
         import ctypes
         ctypes.windll.user32.SetProcessDPIAware()
     root = tk.Tk()
+    if check:
+        root.withdraw()
+        root.after(1500, root.destroy)
     try:
         main(root)
     except (Exception, SystemExit) as exc:
-        messagebox.showerror("启动失败", f"请检查网络和端口 18763，确认程序未重复打开。\n{exc}")
+        log = Path(os.environ["LOCALAPPDATA"]) / "VoiceInput" / "startup.log"
+        detail = str(exc)
+        try:
+            log.write_text(traceback.format_exc(), encoding="utf-8")
+            detail += f"\n诊断日志：{log}"
+        except OSError:
+            pass
+        if not check:
+            messagebox.showerror("启动失败", detail)
+        sys.exit(1)
