@@ -1,0 +1,20 @@
+plugins { id 'com.android.application' version '8.8.2' }
+
+android {
+    namespace 'io.xz.voice'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'io.xz.voice'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+    buildTypes {
+        release { signingConfig signingConfigs.debug }
+    }
+}
+
+dependencies {
+    implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
+}
