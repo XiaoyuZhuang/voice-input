@@ -8,8 +8,6 @@ import android.os.Bundle;
 import android.text.InputType;
 import android.view.Gravity;
 import android.widget.*;
-import com.google.zxing.integration.android.IntentIntegrator;
-import com.google.zxing.integration.android.IntentResult;
 import java.io.OutputStream;
 import java.net.Proxy;
 import java.net.URL;
@@ -27,38 +25,85 @@ public class MainActivity extends Activity {
     private Button scan, send;
     private String[] pair;
 
+    private Button gallery;
+    private static final int MINT = 0xff65f2c4;
+    private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
+
+    private Button button(String text, int color, int bg) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setTextSize(15);
+        b.setTextColor(color);
+        b.setBackground(shape(bg, 16));
+        b.setPadding(dp(8), 0, dp(8), 0);
+        b.setStateListAnimator(null);
+        return b;
+    }
+
+    private android.graphics.drawable.GradientDrawable shape(int bg, int radius) {
+        android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
+        d.setCornerRadius(dp(radius));
+        d.setColor(bg);
+        return d;
+    }
+
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getSharedPreferences("computer", MODE_PRIVATE);
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int)(20 * getResources().getDisplayMetrics().density);
-        panel.setPadding(pad, pad, pad, pad);
+        panel.setPadding(dp(20), dp(16), dp(20), dp(16));
+        panel.setBackgroundColor(Color.BLACK);
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(R.drawable.wave);
+        header.addView(icon, dp(54), dp(54));
         TextView title = new TextView(this);
         title.setText("语音输入");
-        title.setTextSize(26);
-        title.setTextColor(Color.rgb(20, 48, 64));
-        panel.addView(title);
+        title.setTextSize(24);
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        title.setTextColor(Color.WHITE);
+        header.addView(title);
+        panel.addView(header);
         status = new TextView(this);
-        status.setPadding(0, pad/2, 0, pad/2);
+        status.setPadding(dp(4), dp(4), 0, dp(14));
+        status.setTextColor(0xffb8c5c2);
         panel.addView(status);
-        scan = new Button(this);
-        scan.setOnClickListener(v -> new IntentIntegrator(this)
-                .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
-                .setPrompt("扫描电脑端二维码").setBeepEnabled(false).initiateScan());
-        panel.addView(scan);
+        LinearLayout row = new LinearLayout(this);
+        scan = button("扫码配对", MINT, 0xff112b24);
+        scan.setOnClickListener(v -> {
+            try { startActivityForResult(new Intent(this, Scanner.class), 10); }
+            catch (RuntimeException e) { status.setText("无法打开相机，请从图片识别"); }
+        });
+        gallery = button("从图片识别", Color.WHITE, 0xff1b1c1e);
+        gallery.setOnClickListener(v -> {
+            try { startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT)
+                    .setType("image/*").addCategory(Intent.CATEGORY_OPENABLE), 11); }
+            catch (RuntimeException e) { status.setText("无法打开图片选择器"); }
+        });
+        row.addView(scan, new LinearLayout.LayoutParams(0, dp(48), 1));
+        row.addView(new Space(this), dp(10), 1);
+        row.addView(gallery, new LinearLayout.LayoutParams(0, dp(48), 1));
+        panel.addView(row);
         input = new EditText(this);
         input.setId(100);
         input.setGravity(Gravity.TOP | Gravity.START);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        input.setHint("点这里，用手机输入法的麦克风说话");
-        panel.addView(input, new LinearLayout.LayoutParams(-1, 0, 1));
-        send = new Button(this);
-        send.setText("发送到电脑");
-        send.setTextColor(Color.WHITE);
-        send.setBackgroundColor(Color.rgb(0, 105, 97));
+        input.setHint("点击这里，用输入法的麦克风说话");
+        input.setHintTextColor(0xff909a98);
+        input.setTextColor(Color.WHITE);
+        input.setTextSize(17);
+        input.setPadding(dp(16), dp(14), dp(16), dp(14));
+        android.graphics.drawable.GradientDrawable border = shape(Color.BLACK, 18);
+        border.setStroke(dp(1), 0xff303634);
+        input.setBackground(border);
+        LinearLayout.LayoutParams area = new LinearLayout.LayoutParams(-1, 0, 1);
+        area.setMargins(0,dp(16),0,dp(16));
+        panel.addView(input, area);
+        send = button("发送到电脑", Color.BLACK, MINT);
         send.setOnClickListener(v -> submit());
-        panel.addView(send);
+        panel.addView(send, -1, dp(54));
         setContentView(panel);
         showPair(prefs.getString("qr", ""));
     }
@@ -73,16 +118,53 @@ public class MainActivity extends Activity {
             prefs.edit().putString("qr", qr).apply();
             status.setText("电脑  " + p[1]);
         } else {
-            status.setText(qr.isEmpty() ? "请与电脑连接同一局域网" : "二维码无效，请重新扫描");
+            status.setText(qr.isEmpty() ? "连接同一局域网后，扫描电脑端二维码" : "二维码无效，请重新扫描");
         }
-        scan.setText(pair == null ? "扫描电脑二维码" : "重新扫码配对");
+        send.setAlpha(pair == null ? 0.45f : 1f);
+        scan.setText(pair == null ? "扫码配对" : "重新扫码");
         send.setEnabled(pair != null);
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        IntentResult code = IntentIntegrator.parseActivityResult(request, result, data);
-        if (code != null && code.getContents() != null) showPair(code.getContents());
+        if (result != RESULT_OK || data == null) return;
+        if (request == 10 && data.hasExtra("qr")) showPair(data.getStringExtra("qr"));
+        if (request != 11 || data.getData() == null) return;
+        android.net.Uri uri = data.getData();
+        if (!"content".equals(uri.getScheme())) return;
+        status.setText("正在识别图片…");
+        scan.setEnabled(false);
+        gallery.setEnabled(false);
+        send.setEnabled(false);
+        new Thread(() -> {
+            try {
+                android.graphics.BitmapFactory.Options opt = new android.graphics.BitmapFactory.Options();
+                opt.inJustDecodeBounds = true;
+                try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
+                    android.graphics.BitmapFactory.decodeStream(in, null, opt);
+                }
+                opt.inJustDecodeBounds = false;
+                opt.inSampleSize = 1;
+                while (Math.max(opt.outWidth,opt.outHeight) / opt.inSampleSize > 2048) opt.inSampleSize *= 2;
+                try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
+                    android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeStream(in, null, opt);
+                    int w=b.getWidth(), h=b.getHeight();
+                    int[] pixels = new int[w*h];
+                    b.getPixels(pixels,0,w,0,0,w,h);
+                    b.recycle();
+                    String qr = Scanner.decode(new com.google.zxing.RGBLuminanceSource(w,h,pixels));
+                    runOnUiThread(() -> showPair(qr));
+                }
+            } catch (Exception ex) {
+                runOnUiThread(() -> status.setText("未识别到二维码，请裁剪后重试"));
+            } finally {
+                runOnUiThread(() -> {
+                    gallery.setEnabled(true);
+                    scan.setEnabled(true);
+                    send.setEnabled(pair != null);
+                });
+            }
+        }).start();
     }
 
     private void submit() {
@@ -90,6 +172,7 @@ public class MainActivity extends Activity {
         if (text.trim().isEmpty()) { input.setError("请先输入文字"); return; }
         send.setEnabled(false);
         scan.setEnabled(false);
+        gallery.setEnabled(false);
         status.setText("正在发送…");
         new Thread(() -> {
             try {
@@ -103,7 +186,7 @@ public class MainActivity extends Activity {
             } catch (Exception ex) {
                 runOnUiThread(() -> status.setText("连接失败，请检查电脑端和网络，或重新扫码"));
             } finally {
-                runOnUiThread(() -> { send.setEnabled(true); scan.setEnabled(true); });
+                runOnUiThread(() -> { send.setEnabled(true); scan.setEnabled(true); gallery.setEnabled(true); });
             }
         }).start();
     }

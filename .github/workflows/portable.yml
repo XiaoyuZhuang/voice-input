@@ -40,8 +40,25 @@ jobs:
           name: android
           path: VoiceInput.apk
           if-no-files-found: error
+  camera-test:
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: android
+      - run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated
+          script: python3 mobile/check_scan.py
   release:
-    needs: [windows, android]
+    needs: [windows, android, camera-test]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -51,6 +68,6 @@ jobs:
           merge-multiple: true
       - run: |
           sha256sum VoiceInput.exe VoiceInput.apk > SHA256SUMS.txt
-          gh release create "portable-${GITHUB_RUN_NUMBER}" VoiceInput.exe VoiceInput.apk SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "语音输入 · 便携版 #${GITHUB_RUN_NUMBER}" --notes "同一局域网内，电脑双击 EXE，安卓安装 APK 后扫码配对。请保密配对码。Windows 未做代码签名，Android 为测试签名，更新时可能需要先卸载旧版。"
+          gh release create "portable-${GITHUB_RUN_NUMBER}" VoiceInput.exe VoiceInput.apk SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "语音输入 · 便携版 #${GITHUB_RUN_NUMBER}" --notes "安卓 1.1 改用 CameraX，新增图片识别、纯黑界面与声波图标。可继续使用首版电脑端。请先卸载旧 APK，再安装新版并重新配对。请保密配对码。Windows 未做代码签名，Android 为测试签名，更新时可能需要先卸载旧版。"
         env:
           GH_TOKEN: ${{ github.token }}
