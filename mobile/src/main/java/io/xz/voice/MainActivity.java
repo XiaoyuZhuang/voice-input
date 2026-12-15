@@ -133,24 +133,11 @@ public class MainActivity extends Activity {
     private Switch autoSend;
     private boolean foreground, internalEdit;
     private final android.os.Handler timer = new android.os.Handler(android.os.Looper.getMainLooper());
-    private long lastChange;
-
-    private boolean composing() {
-        return android.view.inputmethod.BaseInputConnection.getComposingSpanStart(input.getText()) >= 0;
-    }
-
     private final Runnable delayedSend = new Runnable() {
         @Override public void run() {
             if (!foreground || !autoSend.isChecked() || pair == null ||
                     input.getText().toString().trim().isEmpty()) return;
-            // Some keyboards finish composition by removing a span without editing text.
-            long now = android.os.SystemClock.uptimeMillis();
-            if (composing()) {
-                lastChange = now;
-                timer.postDelayed(this, 100);
-            } else if (now - lastChange < 1000) {
-                timer.postDelayed(this, 1000 - (now - lastChange));
-            } else if (busy) {
+            if (busy) {
                 timer.postDelayed(this, 100);
             } else {
                 submit();
@@ -166,8 +153,7 @@ public class MainActivity extends Activity {
         cancelSend();
         if (!foreground || !autoSend.isChecked() || pair == null ||
                 input.getText().toString().trim().isEmpty()) return;
-        lastChange = android.os.SystemClock.uptimeMillis();
-        timer.postDelayed(delayedSend, composing() ? 100 : 1000);
+        timer.postDelayed(delayedSend, 1000);
     }
 
     @Override protected void onResume() {

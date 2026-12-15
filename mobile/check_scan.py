@@ -94,6 +94,9 @@ with tempfile.TemporaryDirectory() as folder:
     for _ in range(40):
         if len(seen) > 1: break
         time.sleep(0.1)
+    if seen != ['VoiceInputTest', 'FirstSecond']:
+        print(adb('logcat', '-d', '-b', 'crash')[-3000:])
+        print(wait_for('android.widget.EditText').attrib, wait_for('android.widget.Switch').attrib)
     assert seen == ['VoiceInputTest', 'FirstSecond'], seen
     print('Debounced automatic send passed')
     send_node = wait_for('发送到电脑')
