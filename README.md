@@ -81,6 +81,12 @@
 
 </details>
 
+## 致谢
+
+感谢 **mofanx** 开发并开源了 [voice-input](https://github.com/mofanx/voice-input)。原作让我们可以用自己熟悉的手机输入法，直接在电脑上打字。
+
+这个仓库从原项目 Fork 而来。我们在原作的基础上做了 Windows 便携版和安卓客户端，希望让更多人下载后就能用。感谢原作者的分享，也欢迎大家去原仓库看看，给原作点一颗 Star。
+
 ## 其他版本与源码
 
 - [便携版源码](https://github.com/XiaoyuZhuang/voice-input/tree/portable-apps) · [Windows 与安卓详细说明](https://github.com/XiaoyuZhuang/voice-input/blob/portable-apps/PORTABLE.md)
