@@ -2,7 +2,7 @@ name: Portable apps
 on:
   push:
     branches: [portable-apps]
-    paths: ['mobile/**', 'desktop.py', 'voice_input/**', 'test_desktop.py', '.github/workflows/portable.yml']
+    paths: ['mobile/**', 'desktop.py', 'desktop_ui.py', 'check_windows.py', 'voice_input/**', 'test_desktop.py', '.github/workflows/portable.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,7 +16,8 @@ jobs:
           python-version: '3.12'
       - run: pip install psutil flask keyboard pyperclip qrcode pillow cryptography pyinstaller
       - run: python -m unittest test_desktop
-      - run: pyinstaller --onefile --windowed --name VoiceInput desktop.py
+      - run: python desktop_ui.py
+      - run: pyinstaller --icon voice.ico --onefile --windowed --name VoiceInput desktop.py
       - run: python check_windows.py
       - uses: actions/upload-artifact@v4
         with:
@@ -73,6 +74,6 @@ jobs:
           merge-multiple: true
       - run: |
           sha256sum VoiceInput.exe VoiceInput.apk > SHA256SUMS.txt
-          gh release create "portable-${GITHUB_RUN_NUMBER}" VoiceInput.exe VoiceInput.apk SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "语音输入 · 便携版 #${GITHUB_RUN_NUMBER}" --notes "安卓 1.2 和 Windows 端请一起更新。首次迁移请先卸载旧 APK，之后使用固定公开测试签名，请只安装本仓库发布的版本。新增配对确认、多地址连接、热点连接助手和黑色电脑界面。Windows 未签名。请保密二维码。"
+          gh release create "portable-${GITHUB_RUN_NUMBER}" VoiceInput.exe VoiceInput.apk SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "语音输入 · 便携版 #${GITHUB_RUN_NUMBER}" --notes "Windows 界面更新。白色双栏布局、配对状态插图、自动粘贴开关和新版图标。已使用安卓 1.2 的用户只需替换 EXE，无需重装手机端。Windows 未签名，APK 使用固定公开测试签名，请仅从本仓库下载。"
         env:
           GH_TOKEN: ${{ github.token }}
